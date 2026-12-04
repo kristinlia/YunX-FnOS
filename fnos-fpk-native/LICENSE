@@ -1,0 +1,14 @@
+本应用包（FPK）仅为安装封装，其中的软件由以下开源项目提供，各自遵循其原始许可协议：
+
+1. 云析 YunX（网盘解析与下载核心、Web 工作台）
+   上游：https://github.com/tidain/YunX-Desktop
+   Fork（Docker / Web 版）：https://github.com/mu-zi-lee/YunX-Docker
+   许可：GNU AGPL-3.0
+
+2. Gopeed（磁力 / BT / ed2k 下载内核）
+   上游：https://github.com/GopeedLab/gopeed
+   许可：GPL-3.0
+
+本封装不含上述软件的源码修改，容器镜像均从各自发布渠道拉取。
+
+本包由第三方打包，与飞牛官方无关。

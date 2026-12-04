@@ -1,0 +1,17 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# 明确指定，避免 Windows 上 checkout 出 CRLF 导致 Linux 侧脚本与构建产物异常
+*.sh    text eol=lf
+gradlew text eol=lf
+*.kt    text eol=lf
+*.kts   text eol=lf
+*.py    text eol=lf
+*.go    text eol=lf
+*.mod   text eol=lf
+*.sum   text eol=lf
+*.bat   text eol=crlf
+*.ps1   text eol=crlf
+*.png   binary
+*.ico   binary
+*.jar   binary

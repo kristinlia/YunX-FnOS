@@ -1,0 +1,5 @@
+#!/bin/bash
+# 安装初始化：只做日志，避免任何破坏性动作
+
+echo "[yunx-native] install_init"
+exit 0

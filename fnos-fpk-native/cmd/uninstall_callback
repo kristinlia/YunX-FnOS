@@ -1,0 +1,3 @@
+#!/bin/bash
+echo "[yunx-native] uninstalled. 数据目录与已下载文件未被删除。"
+exit 0

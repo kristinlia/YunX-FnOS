@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>云析 YunX</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" class="login-wrap">
+  <div class="card login-card">
+    <h1>云析 YunX</h1>
+    <p class="sub">网盘分享解析 · 高速下载</p>
+    <input id="username" placeholder="用户名" autocomplete="username" value="admin">
+    <input id="password" type="password" placeholder="密码" autocomplete="current-password">
+    <button id="loginBtn" class="primary">登录</button>
+    <p id="loginMsg" class="msg"></p>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div class="brand">云析 YunX</div>
+    <nav>
+      <button class="tab active" data-tab="resolve">解析</button>
+      <button class="tab" data-tab="tasks">下载</button>
+      <button class="tab" data-tab="accounts">账号</button>
+      <button class="tab" data-tab="settings">设置</button>
+    </nav>
+    <button id="logoutBtn" class="ghost">退出</button>
+  </header>
+
+  <main>
+    <section id="tab-resolve" class="panel">
+      <div class="card">
+        <label>分享链接</label>
+        <textarea id="link" rows="2" placeholder="粘贴夸克 / UC / 百度 / 115 / 123 / 139 / 迅雷 / 蓝奏云 分享链接"></textarea>
+        <input id="pwd" placeholder="提取码（有就填）">
+        <button id="resolveBtn" class="primary">解析</button>
+        <p id="resolveMsg" class="msg"></p>
+      </div>
+      <div class="card">
+        <div class="title">磁力 / BT 种子 / ed2k</div>
+        <p class="sub">这三类走内置 Gopeed 内核，直接粘贴链接即可，无需网盘账号。</p>
+        <textarea id="p2pUrl" rows="3" placeholder="magnet:?xt=urn:btih:...  或  ed2k://|file|名字|大小|哈希|/  或  http(s)://…/xxx.torrent"></textarea>
+        <button id="p2pBtn" class="primary">添加下载</button>
+        <p id="p2pMsg" class="msg"></p>
+      </div>
+      <div class="card" id="fileCard" style="display:none">
+        <div class="row between">
+          <div>
+            <div id="shareTitle" class="title"></div>
+            <div id="shareMeta" class="sub"></div>
+          </div>
+          <button id="backBtn" class="ghost" style="display:none">返回上级</button>
+        </div>
+        <div id="fileList" class="file-list"></div>
+      </div>
+    </section>
+
+    <section id="tab-tasks" class="panel hidden">
+      <div class="card">
+        <div class="row between">
+          <div class="title">下载任务</div>
+          <button id="refreshTasks" class="ghost">刷新</button>
+        </div>
+        <div id="taskList" class="task-list"></div>
+      </div>
+    </section>
+
+    <section id="tab-accounts" class="panel hidden">
+      <div class="card">
+        <div class="title">网盘账号</div>
+        <p class="sub">网页端不支持扫码登录，请从已登录的浏览器复制 Cookie / Token 粘贴进来。</p>
+        <div id="accountList" class="account-list"></div>
+      </div>
+      <div class="card">
+        <div class="title">添加凭证</div>
+        <select id="accPlatform"></select>
+        <input id="accCredential" placeholder="粘贴 Cookie 或 Token">
+        <button id="addAccBtn" class="primary">保存</button>
+        <p id="accMsg" class="msg"></p>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="panel hidden">
+      <div class="card">
+        <div class="title">下载目录</div>
+        <p class="sub">填 NAS 上的绝对路径，例如 /vol1/1000/yunx-data/downloads。若提示不可写，请先在飞牛「应用中心 → 云析 YunX → 设置 → 授权目录」把这个目录授权给应用，再回来保存。</p>
+        <input id="downloadDir" placeholder="/vol1/1000/yunx-data/downloads">
+        <button id="saveSettings" class="primary">保存</button>
+        <button id="resetDir" class="ghost">恢复默认</button>
+        <p id="settingsMsg" class="msg"></p>
+        <p id="dirHint" class="sub"></p>
+      </div>
+      <div class="card">
+        <div class="title">修改管理密码</div>
+        <p class="sub">密码以 PBKDF2 哈希保存在应用数据目录，改完立即生效，重启不会被覆盖。</p>
+        <input id="oldPassword" type="password" placeholder="原密码" autocomplete="current-password">
+        <input id="newPassword" type="password" placeholder="新密码（至少 6 位）" autocomplete="new-password">
+        <input id="newPassword2" type="password" placeholder="再输一次新密码" autocomplete="new-password">
+        <button id="savePassword" class="primary">修改密码</button>
+        <p id="passwordMsg" class="msg"></p>
+      </div>
+      <div class="card">
+        <div class="title">P2P 下载（磁力 / BT / ed2k）</div>
+        <p class="sub">Gopeed 内核随安装包一起装在本机，添加磁力 / ed2k 任务时自动拉起，串流端口只在 127.0.0.1 上监听。</p>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

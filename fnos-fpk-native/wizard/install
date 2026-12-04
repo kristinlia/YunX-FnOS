@@ -1,0 +1,81 @@
+[
+    {
+        "stepTitle": "安装前确认",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "<strong>云析 YunX</strong> 是原生应用（不是容器）：包内自带 OpenJDK 17 与 Gopeed 内核，安装后由飞牛桌面直接打开网页管理界面，端口 8088。"
+            },
+            {
+                "type": "tips",
+                "helpText": "<strong>功能：</strong>夸克 / UC / 百度 / 115 / 123 / 139 / 迅雷 / 光鸭 / 蓝奏云的分享链接解析与下载；磁力、BT 种子、ed2k 由内置 Gopeed 内核完成，无需额外安装。"
+            },
+            {
+                "type": "text",
+                "field": "wizard_data_dir",
+                "label": "数据目录（数据库与内核缓存，绝对路径）",
+                "initValue": "/vol1/@appdata/yunx-native/data",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请填写数据目录"
+                    },
+                    {
+                        "pattern": "^/.+",
+                        "message": "必须是绝对路径，例如 /vol1/@appdata/yunx-native/data"
+                    }
+                ]
+            },
+            {
+                "type": "text",
+                "field": "wizard_download_dir",
+                "label": "下载目录（绝对路径）",
+                "initValue": "/vol1/@appdata/yunx-native/data/downloads",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请填写下载目录"
+                    },
+                    {
+                        "pattern": "^/.+",
+                        "message": "必须是绝对路径"
+                    }
+                ]
+            },
+            {
+                "type": "password",
+                "field": "wizard_password",
+                "label": "管理密码（登录名固定为 admin）",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请设置管理密码，否则局域网内任何人都能访问"
+                    },
+                    {
+                        "min": 8,
+                        "message": "至少 8 位"
+                    }
+                ]
+            },
+            {
+                "type": "tips",
+                "helpText": "<strong>账号凭证：</strong>服务端没有扫码登录与内嵌浏览器，安装后需在网页「账号」页手动粘贴各网盘的 Cookie / Token。Cookie 等同于账号密码，请勿外泄；百度网盘下载存在账号风控风险，请自行评估。"
+            },
+            {
+                "type": "tips",
+                "helpText": "<strong>下载目录权限：</strong>应用以飞牛应用账号（yunx-native）运行，只能写自己数据目录和已授权目录。想下到 <strong>/vol1/1000/你的用户名/...</strong> 这类用户目录时，装完到「应用中心 → 云析 YunX → 设置 → 访问权限 → 添加」，把目标文件夹授权给应用（可读写），再回应用网页「设置 → 下载目录」填同一路径保存即可。密码也可在应用网页「设置 → 修改管理密码」随时修改，重启不会被覆盖。"
+            },
+            {
+                "type": "switch",
+                "field": "wizard_risk_acknowledged",
+                "label": "我已阅读并理解上述说明与风险",
+                "rules": [
+                    {
+                        "required": true,
+                        "message": "请先确认已阅读并理解说明与风险"
+                    }
+                ]
+            }
+        ]
+    }
+]

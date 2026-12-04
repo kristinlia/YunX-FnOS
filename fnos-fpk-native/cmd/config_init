@@ -1,0 +1,3 @@
+#!/bin/bash
+echo "[yunx-native] config_init"
+exit 0

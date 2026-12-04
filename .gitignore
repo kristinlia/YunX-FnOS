@@ -1,0 +1,31 @@
+# ---- Gradle ----
+.gradle/
+.kotlin/
+build/
+core/build/
+server/build/
+
+# ---- 打包产物与内核二进制（可由源码重建，单个 40MB up）----
+fnos-fpk-native/app/server/runtime/
+fnos-fpk-native/app/server/gopeed/gopeed
+fnos-fpk-native/app/server/gopeed/gopeed-ed2k
+fnos-fpk-native/app/server/yunx-server.jar
+*.fpk
+dist/
+
+# ---- 第三方源码的编译产物 ----
+third_party/**/metdump
+third_party/gopeed-1.9.2/ui/node_modules/
+third_party/gopeed-1.9.2/ui/dist/
+
+# ---- 密钥 / 部署配置（绝不能入库）----
+.env
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# ---- 杂项 ----
+hs_err_pid*
+*.log

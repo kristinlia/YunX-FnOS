@@ -1,0 +1,10 @@
+#!/bin/bash
+# 配置变更后由应用中心调用：重启服务让新的 app.env 生效
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -x "$ROOT/cmd/main" ]; then
+    "$ROOT/cmd/main" stop >/dev/null 2>&1
+    "$ROOT/cmd/main" start >/dev/null 2>&1
+fi
+echo "[yunx-native] config_callback: 服务已重启"
+exit 0

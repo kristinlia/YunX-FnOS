@@ -1,0 +1,49 @@
+#!/bin/bash
+# 安装回调：把安装向导里填的目录 / 密码落成 conf/app.env，
+# 并准备目录、给运行时与内核补可执行权限（tar 保不住所有场景的 x 位）。
+
+set -u
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+DATA_DIR="${wizard_data_dir:-}"
+[ -n "$DATA_DIR" ] || DATA_DIR="/vol1/@appdata/yunx-native/data"
+
+DOWNLOAD_DIR="${wizard_download_dir:-}"
+[ -n "$DOWNLOAD_DIR" ] || DOWNLOAD_DIR="$DATA_DIR/downloads"
+
+PASSWORD="${wizard_password:-}"
+if [ -z "$PASSWORD" ]; then
+    PASSWORD="$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)"
+    echo "[yunx-native] 未提供密码，已生成随机密码：$PASSWORD"
+fi
+
+echo "[yunx-native] data=$DATA_DIR download=$DOWNLOAD_DIR"
+
+ETC_DIR="$ROOT/etc"
+[ -w "$ETC_DIR" ] || ETC_DIR="$ROOT/conf"
+mkdir -p "$ETC_DIR" "$DATA_DIR" "$DOWNLOAD_DIR" 2>/dev/null || true
+
+{
+    printf 'YUNX_DATA_DIR=%s\n' "$DATA_DIR"
+    printf 'YUNX_DOWNLOAD_DIR=%s\n' "$DOWNLOAD_DIR"
+    printf 'YUNX_PORT=8088\n'
+    printf 'YUNX_BIND=0.0.0.0\n'
+    printf 'YUNX_USERNAME=admin\n'
+    printf 'YUNX_PASSWORD=%s\n' "$PASSWORD"
+} > "$ETC_DIR/app.env"
+chmod 600 "$ETC_DIR/app.env" 2>/dev/null || true
+
+chmod 755 "$ROOT/app/server/start.sh" 2>/dev/null || true
+chmod 755 "$ROOT/cmd/main" 2>/dev/null || true
+chmod 755 "$ROOT/app/server/runtime/bin/java" 2>/dev/null || true
+chmod 755 "$ROOT/app/server/gopeed/gopeed" 2>/dev/null || true
+
+# 应用以 run-as=package 的 yunx-native 账号运行，数据/下载/配置目录必须归它所有
+OWNER="yunx-native"
+chown -R "$OWNER:$OWNER" "$ETC_DIR" 2>/dev/null || true
+chown -R "$OWNER:$OWNER" "$DATA_DIR" 2>/dev/null || true
+chown -R "$OWNER:$OWNER" "$DOWNLOAD_DIR" 2>/dev/null || true
+
+echo "[yunx-native] install_callback done"
+exit 0

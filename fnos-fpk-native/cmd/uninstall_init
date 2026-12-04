@@ -1,0 +1,9 @@
+#!/bin/bash
+# 卸载初始化：先停服务，数据与下载文件一律保留
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -x "$ROOT/cmd/main" ]; then
+    "$ROOT/cmd/main" stop >/dev/null 2>&1
+fi
+echo "[yunx-native] uninstall_init"
+exit 0

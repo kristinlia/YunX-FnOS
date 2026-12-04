@@ -1,0 +1,32 @@
+#!/bin/bash
+# 升级回调：conf/app.env 与数据目录都在包外，通常原样保留；
+# 万一丢失则按默认值重建，保证升级后一定能启动。
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ETC_DIR="$ROOT/etc"
+[ -w "$ETC_DIR" ] || ETC_DIR="$ROOT/conf"
+mkdir -p "$ETC_DIR" 2>/dev/null || true
+if [ ! -f "$ETC_DIR/app.env" ]; then
+    
+    {
+        printf 'YUNX_DATA_DIR=/vol1/@appdata/yunx-native/data\n'
+        printf 'YUNX_DOWNLOAD_DIR=/vol1/@appdata/yunx-native/data/downloads\n'
+        printf 'YUNX_PORT=8088\n'
+        printf 'YUNX_BIND=0.0.0.0\n'
+        printf 'YUNX_USERNAME=admin\n'
+        printf 'YUNX_PASSWORD=\n'
+    } > "$ETC_DIR/app.env"
+    chmod 600 "$ETC_DIR/app.env" 2>/dev/null || true
+fi
+chmod 755 "$ROOT/app/server/runtime/bin/java" "$ROOT/app/server/gopeed/gopeed" "$ROOT/app/server/start.sh" "$ROOT/cmd/main" 2>/dev/null || true
+
+OWNER="yunx-native"
+chown -R "$OWNER:$OWNER" "$ETC_DIR" 2>/dev/null || true
+# app.env 里记录的目录同样要归属运行账号（首次安装可能没 chown 成功）
+DATA_DIR="$(sed -n 's/^YUNX_DATA_DIR=//p' "$ETC_DIR/app.env" 2>/dev/null | head -n1)"
+DOWNLOAD_DIR="$(sed -n 's/^YUNX_DOWNLOAD_DIR=//p' "$ETC_DIR/app.env" 2>/dev/null | head -n1)"
+[ -n "$DATA_DIR" ] && chown -R "$OWNER:$OWNER" "$DATA_DIR" 2>/dev/null || true
+[ -n "$DOWNLOAD_DIR" ] && chown -R "$OWNER:$OWNER" "$DOWNLOAD_DIR" 2>/dev/null || true
+
+echo "[yunx-native] upgrade_callback"
+exit 0

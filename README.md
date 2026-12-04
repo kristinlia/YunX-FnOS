@@ -1,0 +1,170 @@
+# 云析 YunX · 飞牛 fnOS 原生版
+
+把 [YunX-Desktop](https://github.com/tidain/YunX-Desktop) 的数据层改造成**无头 Linux 服务端 + 原生 FPK**，直接在飞牛（fnOS）应用中心手动安装，**不依赖 Docker**。安装后由飞牛桌面打开网页管理界面（默认 `8088` 端口），支持网盘分享解析与磁力 / BT / ed2k 下载。
+
+本仓库是**精简版**：只保留构建 fnOS 原生包所需的源码（约 1.4 MB 自有代码 + 5.6 MB 第三方内核源码）。桌面 GUI、浏览器扩展、安装器、便携包脚本等一概不在其中，需要完整桌面工程请去上游 `tidain/YunX-Desktop`。
+
+> 第三方打包，非飞牛官方应用。**版本 1.0.0（生产模式）** · 开发者 **kris-Li** · 仓库地址：<https://github.com/kristinlia/YunX-FnOS>。许可证见 [LICENSE](./LICENSE)（AGPL-3.0）。
+
+## 它做了什么
+
+| 维度 | 上游桌面版 | 本仓库（fnOS 原生） |
+| --- | --- | --- |
+| 界面 | Compose Desktop 窗口 | 浏览器网页（`server` 模块提供，静态资源内嵌） |
+| 运行形态 | Windows exe / 便携包 | FPK 应用，`start.sh` 拉起包内自带裁剪 JRE |
+| 依赖 | Windows 系统环境 | 不依赖宿主 Java / Docker |
+| 下载内核 | 单 Gopeed | 双内核按协议分流：BT/磁力/HTTP → `gopeed`（1.9.2）；ed2k → `gopeed-ed2k`（1.9.3） |
+
+为什么是两个内核版本来分工：
+
+1. **ed2k 只在 Gopeed 1.9.3+ 才注册**，所以 ed2k 侧必须用 1.9.3；本仓库的 1.9.3 还做了三件事：替换失效的服务器列表 / `server.met` / Kad `nodes.dat` 源，固定监听 `4662/TCP`、`4663/UDP`，并对**老任务持久化下来的失效引导配置**做运行期纠正（`sanitizeConfig`）——否则「装了新内核，老任务还是老行为」。
+2. **1.9.3 的 BT 实现会崩**（加种子后内核整片 `fatal`，goroutine 卡在 `net/http.(*Transport).dialConn`，官方原版与自编译版表现一致），所以 BT / 磁力 / HTTP 侧必须留在 1.9.2。
+3. **server.met 解析加固**（goed2k）：原逻辑会把 HTML 拦截页的首字节当作服务器数量，构造 16 亿条切片直接 OOM 崩溃；现在非法文件头直接报错并校验条数边界。
+
+另外修复了三处工程性问题：FPK 安装时按 md5（而非字节数）判断内核是否需要覆盖；续传成功后清空残留 `errorMsg`；续传遇 `task not found` 时回落重建任务。
+
+## 目录
+
+```
+.
+├─ core/              共享数据层（网络 / 下载 / 数据库 / 凭证 / 偏好），无 GUI 依赖
+├─ server/            无头服务端（HttpApi、静态网页 UI、AppContainer）+ 平台空实现 stubs
+├─ fnos-fpk-native/   FPK 骨架（manifest、cmd 钩子、app/server/start.sh、图标、向导）
+├─ third_party/
+│   ├─ gopeed-1.9.2/  主内核源码（BT / 磁力 / HTTP，GPL-3.0，官方 v1.9.2 源码）
+│   ├─ gopeed-1.9.3/  ed2k 内核源码（GPL-3.0），已含 ed2k 改动
+│   ├─ goed2k/        ed2k 协议库源码（MIT），已含 server.met 加固
+│   └─ NOTICE.md      第三方源码出处与改动清单
+├─ scripts/build-fpk.sh  一条命令从源码编到 FPK
+├─ build-fpk.py       打 FPK 的脚本（纯 Python，无需额外依赖）
+├─ settings.gradle.kts / build.gradle.kts / gradle.properties
+└─ gradlew / gradlew.bat
+```
+
+`core/` 与上游 `desktop/src/main/kotlin` 的差别：移除了 UI、预览播放（JavaFX）、JCEF 视频解析、浏览器桥、Windows 专属实现（DPAPI 密钥、托盘、剪贴板、文件选择、Toast、系统代理读取、自更新与内核下载）。这些能力在服务端由 `server/src/main/kotlin/stubs/` 的对应实现接管。
+
+## 从源码到 FPK：一条命令
+
+前置只要三样**工具链**，**不需要任何预编译二进制**：
+
+- **JDK 17**，`JAVA_HOME` 指向它（jlink 要用 `jmods`）
+- **Go 1.24.x**
+- **Python 3**
+
+```bash
+export JAVA_HOME=/path/to/jdk-17
+./scripts/build-fpk.sh
+# → dist/yunx-native-<manifest 里的 version>.fpk
+```
+
+脚本按顺序做五件事：`:server:fatJar` → 编译 `gopeed`（1.9.2）→ 编译 `gopeed-ed2k`（1.9.3）→ `jlink` 出 Linux 运行时 → `python build-fpk.py`。
+
+### 在 Windows / macOS 上也能出 Linux 包
+
+`jlink` 支持交叉产出：只要把 `--module-path` 指向**一台 Linux x64 JDK 17 的 `jmods` 目录**，Windows 上的 `jlink` 照样能生成 Linux 运行时。
+
+```bash
+JLINK_MODULE_PATH=/path/to/linux-jdk-17/jmods ./scripts/build-fpk.sh
+```
+
+实测：这样交叉生成的运行时与线上包里的运行时 **108 个文件逐个 MD5 相同**，可以认为等价。
+
+### 手动分步（想知道每一步在做什么时看这里）
+
+| 步骤 | 命令 | 产物 |
+| --- | --- | --- |
+| 1 | `./gradlew :server:fatJar && cp server/build/libs/yunx-server.jar fnos-fpk-native/app/server/` | `yunx-server.jar` ≈ 11.6 MB |
+| 2 | `cd third_party/gopeed-1.9.2 && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags web -trimpath -ldflags "-s -w" -o ../../fnos-fpk-native/app/server/gopeed/gopeed ./cmd/web` | 主内核 ≈ 38.6 MB |
+| 3 | `cd third_party/gopeed-1.9.3 && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags web -trimpath -ldflags "-s -w" -o ../../fnos-fpk-native/app/server/gopeed/gopeed-ed2k ./cmd/web` | ed2k 内核 ≈ 39.7 MB |
+| 4 | `jlink --module-path $JAVA_HOME/jmods --add-modules java.base,java.instrument,java.logging,java.management,java.security.sasl,java.naming,java.net.http,java.xml,java.prefs,java.security.jgss,java.transaction.xa,java.sql,jdk.crypto.ec,jdk.httpserver,jdk.localedata,jdk.management,jdk.unsupported,jdk.zipfs --strip-debug --no-header-files --no-man-pages --compress=2 --output fnos-fpk-native/app/server/runtime` | 运行时 ≈ 46.9 MB |
+| 5 | `python build-fpk.py fnos-fpk-native dist` | `dist/yunx-native-<ver>.fpk` |
+
+几个必须注意的坑：
+
+- 内核构建目标必须是 **`./cmd/web` + `-tags web`**；用 `./cmd/gopeed` 编出来的是 CLI 版，启动会报 `flag provided but not defined: -A` 并反复重启。
+- `-tags web` 会 `go:embed` 掉 `cmd/web/dist`，而源码包本身不带前端构建产物。仓库里放了一个占位 `cmd/web/dist/index.html` 让编译通过；YunX 自己提供网页界面，不使用 Gopeed 自带 UI。想要 Gopeed 原生界面，先在 `third_party/gopeed-1.9.2/ui` 里 `npm ci && npm run build` 再编译。
+- `third_party/gopeed-1.9.3/go.mod` 里已有 `replace github.com/monkeyWie/goed2k => ../goed2k`，直接在本仓库内编译即可，无需额外拉源码。
+- `gradle/wrapper/gradle-wrapper.properties` 固定 **Gradle 8.12**，`distributionUrl` 指向腾讯云镜像（`services.gradle.org` 在国内经常连不上）。可换回官方源，或直接用本机 Gradle 8.12+。
+
+### 校验参考（1.0.0 生产版实测）
+
+| 产物 | 大小 |
+| --- | --- |
+| `yunx-native-1.0.0.fpk`（源码全构建版） | 约 71 MB，见 Release |
+| `gopeed`（1.9.2 源码构建） | 40,517,816 B |
+| `gopeed-ed2k`（1.9.3 源码构建） | 41,615,544 B |
+| `yunx-server.jar` | 11,564,515 B |
+| `runtime/`（jlink 18 模块） | 46.9 MB / 108 文件 |
+
+## 忽略清单会不会影响构建？
+
+不会。被 `.gitignore` 挡掉的全是「可再生产物」或「运行期配置」，没有任何一份是编译要读的源码：
+
+| 被忽略的路径 | 影响编译 | 影响打 FPK | 从哪来 |
+| --- | --- | --- | --- |
+| `.gradle/`、`.kotlin/`、`build/`、`*/build/` | 否 | 否 | Gradle 自动生成 |
+| `app/server/yunx-server.jar` | 否 | **是（必需）** | 脚本第 1 步产物 |
+| `app/server/gopeed/gopeed` | 否 | **是（必需）** | 脚本第 2 步从 `third_party/gopeed-1.9.2` 编译 |
+| `app/server/gopeed/gopeed-ed2k` | 否 | **是（必需）** | 脚本第 3 步从 `third_party/gopeed-1.9.3` 编译 |
+| `app/server/runtime/` | 否 | **是（必需）** | 脚本第 4 步 `jlink` 生成，约 47 MB |
+| `*.fpk`、`dist/` | 否 | 否 | 打包脚本输出 |
+| `.env` | 否 | 否 | 运行期配置，安装时由 `install_callback` 生成 `etc/app.env` |
+
+唯一的操作差异：因为 git 不跟踪空目录，**刚克隆下来的仓库不存在 `app/server/gopeed/` 这个目录**，`scripts/build-fpk.sh` 里的 `mkdir -p` 就是为此准备的；`app/server/runtime/` 由第 4 步的 `jlink` 自己创建（`jlink` 要求输出目录不存在，所以脚本不会预先建它）。
+
+## 安装与首次使用
+
+1. 飞牛「应用中心 → 手动安装 → 从 NAS 添加」，选中 fpk；
+2. 若提示「未经验证应用」，点同意；
+3. 打开 `http://<NAS 地址>:8088`，默认账号 `admin`；
+4. **首次启动会随机生成管理密码**，写在应用日志与首次启动输出里（`grep 首次启动 /var/apps/<app>/var/log/*`），登录后到「设置 → 修改密码」改成自己的，此后不会被覆盖。
+
+运行期环境变量（可写进 `<应用根>/etc/app.env`）：
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `YUNX_PORT` | `8088` | 网页管理端口 |
+| `YUNX_BIND` | `0.0.0.0` | 监听地址 |
+| `YUNX_DOWNLOAD_DIR` | `<data>/downloads` | 下载落盘根目录 |
+| `YUNX_USERNAME` / `YUNX_PASSWORD` | `admin` / 随机 | 首次种子账号密码 |
+| `STARSEA_API_KEY` | 空 | 中文口令解析服务密钥，见 [SECURITY.md](./SECURITY.md) |
+
+## 只读调试接口（生产模式默认关闭）
+
+当前版本按**生产模式**发布：这组只读接口默认不注册，任何已登录用户访问都会得到 `404 接口不存在`。
+确实要排「没速度 / 没源 / 端口不通」这类问题时，在 `<应用根>/etc/app.env` 里加一行再重启应用：
+
+```bash
+YUNX_DEBUG=1
+```
+
+打开后可用的接口：
+
+```bash
+GET /api/debug                  # 内核体积、端口、退出码、日志尾部
+GET /api/debug/engine           # 两个内核实例的 info / tasks 原文
+GET /api/debug/engineRaw?inst=ed2k&path=/api/v1/tasks/<id>/stats   # 内核 stats（peers/速率）
+GET /api/debug/probe?port=4662  # NAS 本机 TCP 探活
+```
+
+排完记得把这一行删掉。`GET /api/info` 始终可用，返回 `version` 与 `developer`，不涉敏感信息。
+
+## 已知限制
+
+- 只适配 **x86_64**（`platform=x86`），ARM 机型需自行改 `manifest` 并换内核与 JRE。
+- ed2k 在 NAT 后默认是 **LowID**：只能主动外连，对端连不进来，可用源与上传积分都会打折。想要 HighID，需要在路由器与虚拟化 NAT 两处都做 `4662/TCP`、`4663/UDP` 端口映射（VMware NAT 不提供 UPnP IGD，内核开 UPnP 无效）。
+- 速度主要由**资源本身的存活分享者数量**决定。实测同一冷门 ISO：`totalPeers=7`、`activePeers 2–5`、`150–345 KB/s`，换服务器列表前后 peer 数不变，说明不是发现能力的问题。
+
+## 安全
+
+源码中不含任何个人凭证、部署 `.env`、局域网地址或密钥文件。第三方 API 凭据的处理方式与轮换方法见 [SECURITY.md](./SECURITY.md)。
+
+## 许可与致谢
+
+- 本项目：**AGPL-3.0**（继承上游 YunX-Desktop），见 [LICENSE](./LICENSE)
+- `third_party/gopeed-1.9.2`：**GPL-3.0**（[上游](https://github.com/GopeedLab/gopeed) v1.9.2 源码），未做代码改动，仅附占位 `cmd/web/dist` 供 `go:embed` 通过
+- `third_party/gopeed-1.9.3`：**GPL-3.0**（同上），仅做 ed2k 配置与引导逻辑改动
+- `third_party/goed2k`：**MIT**（[上游](https://github.com/monkeyWie/goed2k)），仅做 `server.met` 解析加固
+- 上游桌面版：[tidain/YunX-Desktop](https://github.com/tidain/YunX-Desktop)；安卓版：[CYQawa/YunX](https://github.com/CYQawa/YunX)
+
+若你二次分发，请同样以 AGPL-3.0 开源，并保留上述许可证文件与致谢。注意：本仓库包含 GPL-3.0 的 `gopeed` 源码，整体**不能**改标为 Apache-2.0 / MIT 等更宽松的协议发布。
