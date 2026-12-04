@@ -4,7 +4,7 @@
 
 本仓库是**精简版**：只保留构建 fnOS 原生包所需的源码（约 1.4 MB 自有代码 + 5.6 MB 第三方内核源码）。桌面 GUI、浏览器扩展、安装器、便携包脚本等一概不在其中，需要完整桌面工程请去上游 `tidain/YunX-Desktop`。
 
-> 第三方打包，非飞牛官方应用。**版本 1.0.1（生产模式）** · 开发者 **kris-Li** · 仓库地址：<https://github.com/kristinlia/YunX-FnOS>。许可证见 [LICENSE](./LICENSE)（AGPL-3.0）。
+> 第三方打包，非飞牛官方应用。**版本 1.0.2（生产模式）** · 开发者 **kris-Li** · 仓库地址：<https://github.com/kristinlia/YunX-FnOS>。许可证见 [LICENSE](./LICENSE)（AGPL-3.0）。
 
 ## 它做了什么
 
@@ -86,15 +86,37 @@ JLINK_MODULE_PATH=/path/to/linux-jdk-17/jmods ./scripts/build-fpk.sh
 - `third_party/gopeed-1.9.3/go.mod` 里已有 `replace github.com/monkeyWie/goed2k => ../goed2k`，直接在本仓库内编译即可，无需额外拉源码。
 - `gradle/wrapper/gradle-wrapper.properties` 固定 **Gradle 8.12**，`distributionUrl` 指向腾讯云镜像（`services.gradle.org` 在国内经常连不上）。可换回官方源，或直接用本机 Gradle 8.12+。
 
-### 校验参考（1.0.1 生产版实测）
+### 校验参考（1.0.2 生产版实测）
 
 | 产物 | 大小 |
 | --- | --- |
-| `yunx-native-1.0.1.fpk`（源码全构建版） | 约 71 MB，见 Release |
+| `yunx-native-1.0.2.fpk`（源码全构建版） | 约 71 MB，见 Release |
 | `gopeed`（1.9.2 源码构建） | 40,517,816 B |
 | `gopeed-ed2k`（1.9.3 源码构建） | 41,615,544 B |
-| `yunx-server.jar` | 11,564,515 B |
+| `yunx-server.jar` | 约 11.6 MB |
 | `runtime/`（jlink 18 模块） | 46.9 MB / 108 文件 |
+
+## 安装向导与默认凭据
+
+安装向导只问两个目录，不再要求设置密码：
+
+| 项 | 说明 |
+| --- | --- |
+| 数据目录 | 数据库、内核缓存、下载分片的根目录，默认 `/vol1/@appdata/yunx-native/data` |
+| 下载目录 | 成品文件落盘位置，默认 `<数据目录>/downloads`，可直接填 `/vol1/1000/<用户名>/downloads` |
+
+**初始管理密码固定为 `Yunx@123456`（登录名 `admin`）。** 安装或升级都会把 `<数据目录>/credentials.json` 备份成
+`credentials.json.bak.<时间戳>` 再重建，所以每次装完都能用这个默认密码登录，不会出现"设了密码却登不进"。
+首次登录后请立刻到网页「设置 → 修改管理密码」改成自己的。
+
+目录授权在两处完成：
+
+- 安装/升级回调里：`/vol*/@appdata/*` 这类系统目录走 `chown yunx-native`，用户自有目录（如 `/vol1/1000/...`）走 `setfacl -R -m u:yunx-native:rwx`，不动原属主
+- `start.sh` 启动时再兜一次底；仍不可写会明确打日志，而不是悄悄换目录
+
+安装时填的下载目录带一次性覆盖标记（`YUNX_DOWNLOAD_DIR_OVERRIDE=1`），服务端首次启动会用它覆盖旧版本留在
+`java.util.prefs` 里的 `download_dir_uri`，然后自动把标记清回 `0`。这就是 1.0.1 及更早版本「向导里改了下载目录却不生效」的根因。
+
 
 ## 忽略清单会不会影响构建？
 

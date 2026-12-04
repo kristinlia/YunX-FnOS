@@ -13,29 +13,27 @@ while [ "$ROOT" != "/" ]; do
     ROOT="$(dirname "$ROOT")"
 done
 
-ETC_DIR="$ROOT/etc"
-[ -w "$ETC_DIR" ] || ETC_DIR="$ROOT/conf"
-ENV_FILE="$ETC_DIR/app.env"
+# 配置文件位置：安装/升级脚本会写 $TRIM_PKGETC/app.env 与 <数据目录>/app.env，
+# 这里按优先级找第一个存在的（系统目录优先，数据目录兜底）。
+BASE_VAR="${TRIM_PKGVAR:-/vol1/@appdata/yunx-native}"
+ENV_FILE=""
+for cand in "$ROOT/etc/app.env" "$ROOT/conf/app.env" "$BASE_VAR/app.env" "$BASE_VAR/data/app.env"; do
+    if [ -f "$cand" ]; then
+        . "$cand"
+        ENV_FILE="$cand"
+        break
+    fi
+done
+[ -n "$ENV_FILE" ] || ENV_FILE="$ROOT/etc/app.env"
 
-if [ -f "$ENV_FILE" ]; then
-    . "$ENV_FILE"
-fi
-
-
-DATA_DIR="${YUNX_DATA_DIR:-$ROOT/var/data}"
+DATA_DIR="${YUNX_DATA_DIR:-$BASE_VAR/data}"
 DOWNLOAD_DIR="${YUNX_DOWNLOAD_DIR:-$DATA_DIR/downloads}"
 PORT="${YUNX_PORT:-8088}"
 BIND="${YUNX_BIND:-0.0.0.0}"
 ACCOUNT="${YUNX_USERNAME:-admin}"
-PASSWORD="${YUNX_PASSWORD:-}"
-
-if [ -z "${YUNX_PASSWORD:-}" ]; then
-    # 只有第一次（没有 app.env）才生成：之后密码以数据目录里的 credentials.json 哈希为准，
-    # 这里生成的值只是"首次种子"，用户可以在网页「设置 → 修改密码」里改，改完不会被脚本覆盖。
-    PASSWORD="$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)"
-    export YUNX_PASSWORD="$PASSWORD"
-    echo "[yunx] 首次启动，生成初始管理密码：$PASSWORD（请登录后到「设置 → 修改密码」改成自己的）"
-fi
+# 固定初始密码（安装向导不再让用户填），登录后可在网页「设置 → 修改管理密码」改。
+# 密码哈希存在 <数据目录>/credentials.json，只有该文件不存在时这个值才会被用作种子。
+PASSWORD="${YUNX_PASSWORD:-Yunx@123456}"
 
 say() {
     echo "[yunx] $*"
@@ -60,23 +58,39 @@ if ! writable "$DATA_DIR"; then
 fi
 
 if ! writable "$DOWNLOAD_DIR"; then
+    # 用户自定义目录没权限时，先尝试自愈（只有以 root 启动才可能成功）
+    if [ "$(id -u 2>/dev/null || echo 1)" = "0" ] && [ -d "$DOWNLOAD_DIR" ]; then
+        chown -R yunx-native:yunx-native "$DOWNLOAD_DIR" 2>/dev/null || true
+        chmod 775 "$DOWNLOAD_DIR" 2>/dev/null || true
+    fi
+fi
+
+if ! writable "$DOWNLOAD_DIR"; then
+    say "ERROR: 下载目录不可写：$DOWNLOAD_DIR（请在「应用设置 → 访问权限」授权，或改回数据目录）"
     DOWNLOAD_DIR="$DATA_DIR/downloads"
     if ! writable "$DOWNLOAD_DIR"; then
         DOWNLOAD_DIR="/tmp/yunx-native/downloads"
         writable "$DOWNLOAD_DIR" || true
     fi
-    say "download dir not writable, fallback: $DOWNLOAD_DIR"
+    say "download dir fallback: $DOWNLOAD_DIR"
 fi
 
 say "final data=$DATA_DIR download=$DOWNLOAD_DIR"
-say "admin user=$( [ -f "$DATA_DIR/credentials.json" ] && echo 'admin（密码以 credentials.json 哈希为准，可在网页设置里修改）' || echo 'admin（首次启动，使用初始密码）' )"
+say "admin user=$( [ -f "$DATA_DIR/credentials.json" ] && echo 'admin（密码以 credentials.json 哈希为准，可在网页设置里修改）' || echo 'admin（首次启动，使用初始密码 Yunx@123456）' )"
 
 # 只在缺少 app.env 时写一次：之后下载目录/密码都以网页设置为准，
 # 每次启动重写会把用户改过的值冲掉。
-if [ ! -f "$ENV_FILE" ] && [ -w "$ETC_DIR" ]; then
-    printf 'YUNX_DATA_DIR=%s\nYUNX_DOWNLOAD_DIR=%s\nYUNX_PORT=%s\nYUNX_BIND=%s\nYUNX_USERNAME=%s\nYUNX_PASSWORD=%s\n' \
-        "$DATA_DIR" "$DOWNLOAD_DIR" "$PORT" "$BIND" "$ACCOUNT" "$PASSWORD" > "$ENV_FILE" 2>/dev/null || true
-    chmod 600 "$ENV_FILE" 2>/dev/null || true
+if [ ! -f "$ENV_FILE" ]; then
+    for cand in "$ROOT/etc" "$ROOT/conf" "$DATA_DIR"; do
+        [ -w "$cand" ] || mkdir -p "$cand" 2>/dev/null || continue
+        [ -w "$cand" ] || continue
+        ENV_FILE="$cand/app.env"
+        printf 'YUNX_DATA_DIR=%s\nYUNX_DOWNLOAD_DIR=%s\nYUNX_PORT=%s\nYUNX_BIND=%s\nYUNX_USERNAME=%s\nYUNX_PASSWORD=%s\n' \
+            "$DATA_DIR" "$DOWNLOAD_DIR" "$PORT" "$BIND" "$ACCOUNT" "$PASSWORD" > "$ENV_FILE" 2>/dev/null || { ENV_FILE=""; continue; }
+        chmod 600 "$ENV_FILE" 2>/dev/null || true
+        say "wrote default env: $ENV_FILE"
+        break
+    done
 fi
 
 # 内核覆盖判定：按 md5 比对，不能用大小（同源改动很容易编出同字节数，会被误判成"没变化"）
@@ -125,9 +139,12 @@ export YUNX_PORT="$PORT"
 export YUNX_BIND="$BIND"
 export YUNX_DESKTOP_DATA_DIR="$DATA_DIR"
 export YUNX_DOWNLOAD_DIR="$DOWNLOAD_DIR"
+# 安装/升级时置 1：服务端首次启动按它覆盖旧 prefs 里的 download_dir_uri，然后自己清回 0
+export YUNX_DOWNLOAD_DIR_OVERRIDE="${YUNX_DOWNLOAD_DIR_OVERRIDE:-0}"
+export YUNX_ENV_FILE="$ENV_FILE"
 export YUNX_USERNAME="$ACCOUNT"
 export YUNX_PASSWORD="$PASSWORD"
-export YUNX_VERSION="1.0.1"
+export YUNX_VERSION="1.0.2"
 export YUNX_DEVELOPER="kris-Li"
 # 生产模式：只读调试接口默认关闭。排查问题时在 etc/app.env 里加 YUNX_DEBUG=1 再重启应用。
 export JAVA_HOME="$SERVER_DIR/runtime"

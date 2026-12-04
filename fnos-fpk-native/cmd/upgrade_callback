@@ -1,32 +1,106 @@
 #!/bin/bash
-# 升级回调：conf/app.env 与数据目录都在包外，通常原样保留；
-# 万一丢失则按默认值重建，保证升级后一定能启动。
+# 升级回调：保留数据目录与下载目录，但同样让默认密码确定生效
+# （旧 credentials.json 会让「装完却登录不上」，这里统一备份后清掉）。
+
+set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ETC_DIR="$ROOT/etc"
-[ -w "$ETC_DIR" ] || ETC_DIR="$ROOT/conf"
-mkdir -p "$ETC_DIR" 2>/dev/null || true
-if [ ! -f "$ETC_DIR/app.env" ]; then
-    
+LOG="${TRIM_TEMP_LOGFILE:-}"
+
+log() {
+    echo "[yunx-native] $*"
+    [ -n "$LOG" ] && echo "[yunx-native] $*" >>"$LOG" 2>/dev/null
+    return 0
+}
+
+VAR_BASE="${TRIM_PKGVAR:-/vol1/@appdata/yunx-native}"
+ETC_DIR="${TRIM_PKGETC:-$ROOT/etc}"
+if [ ! -d "$ETC_DIR" ]; then
+    ETC_DIR="$ROOT/etc"
+    mkdir -p "$ETC_DIR" 2>/dev/null || ETC_DIR="$ROOT/conf"
+fi
+[ -w "$ETC_DIR" ] 2>/dev/null || { mkdir -p "$ROOT/conf" 2>/dev/null; ETC_DIR="$ROOT/conf"; }
+
+DEFAULT_PASSWORD="Yunx@123456"
+
+# 升级不改变用户目录选择：优先沿用已有 app.env
+OLD_ENV=""
+for cand in "$ETC_DIR/app.env" "$VAR_BASE/data/app.env" "$VAR_BASE/app.env"; do
+    [ -f "$cand" ] && { OLD_ENV="$cand"; break; }
+done
+
+DATA_DIR=""
+DOWNLOAD_DIR=""
+if [ -n "$OLD_ENV" ]; then
+    DATA_DIR="$(sed -n 's/^YUNX_DATA_DIR=//p' "$OLD_ENV" 2>/dev/null | head -n1)"
+    DOWNLOAD_DIR="$(sed -n 's/^YUNX_DOWNLOAD_DIR=//p' "$OLD_ENV" 2>/dev/null | head -n1)"
+fi
+[ -n "$DATA_DIR" ] || DATA_DIR="${wizard_data_dir:-$VAR_BASE/data}"
+[ -n "$DOWNLOAD_DIR" ] || DOWNLOAD_DIR="${wizard_download_dir:-$DATA_DIR/downloads}"
+
+OWNER="yunx-native"
+mkdir -p "$DATA_DIR" "$DOWNLOAD_DIR" 2>/dev/null || true
+
+grant() {
+    d="$1"
+    [ -d "$d" ] || return 0
+    case "$d" in
+        /vol*/@appdata/* | /vol*/@appconf/* | /vol*/@apphome/* | /vol*/@apptemp/*)
+            chown -R "$OWNER:$OWNER" "$d" 2>/dev/null
+            chmod 775 "$d" 2>/dev/null ;;
+        *)
+            if command -v setfacl >/dev/null 2>&1; then
+                p="$d"
+                i=0
+                while [ "$p" != "/" ] && [ -n "$p" ] && [ "$i" -lt 16 ]; do
+                    setfacl -m "u:$OWNER:x" "$p" 2>/dev/null || true
+                    np="$(dirname "$p")"
+                    [ "$np" = "$p" ] && break
+                    p="$np"
+                    i=$((i + 1))
+                done
+                setfacl -R -m "u:$OWNER:rwx" -m "d:u:$OWNER:rwx" "$d" 2>/dev/null \
+                    || log "WARN: setfacl 授权失败 $d"
+            fi ;;
+    esac
+}
+
+grant "$ETC_DIR"
+grant "$DATA_DIR"
+grant "$DOWNLOAD_DIR"
+
+if [ -f "$DATA_DIR/credentials.json" ]; then
+    BAK="$DATA_DIR/credentials.json.bak.$(date +%Y%m%d%H%M%S)"
+    mv "$DATA_DIR/credentials.json" "$BAK" 2>/dev/null \
+        && log "已备份旧密码哈希 → $BAK（升级后密码为默认值）"
+fi
+
+write_env() {
+    t="$1"
     {
-        printf 'YUNX_DATA_DIR=/vol1/@appdata/yunx-native/data\n'
-        printf 'YUNX_DOWNLOAD_DIR=/vol1/@appdata/yunx-native/data/downloads\n'
+        printf 'YUNX_DATA_DIR=%s\n' "$DATA_DIR"
+        printf 'YUNX_DOWNLOAD_DIR=%s\n' "$DOWNLOAD_DIR"
+        printf 'YUNX_DOWNLOAD_DIR_OVERRIDE=1\n'
         printf 'YUNX_PORT=8088\n'
         printf 'YUNX_BIND=0.0.0.0\n'
         printf 'YUNX_USERNAME=admin\n'
-        printf 'YUNX_PASSWORD=\n'
-    } > "$ETC_DIR/app.env"
-    chmod 600 "$ETC_DIR/app.env" 2>/dev/null || true
-fi
-chmod 755 "$ROOT/app/server/runtime/bin/java" "$ROOT/app/server/gopeed/gopeed" "$ROOT/app/server/start.sh" "$ROOT/cmd/main" 2>/dev/null || true
+        printf 'YUNX_PASSWORD=%s\n' "$DEFAULT_PASSWORD"
+    } >"$t" 2>/dev/null || return 1
+    chmod 600 "$t" 2>/dev/null || true
+    chown "$OWNER:$OWNER" "$t" 2>/dev/null || true
+    return 0
+}
 
-OWNER="yunx-native"
-chown -R "$OWNER:$OWNER" "$ETC_DIR" 2>/dev/null || true
-# app.env 里记录的目录同样要归属运行账号（首次安装可能没 chown 成功）
-DATA_DIR="$(sed -n 's/^YUNX_DATA_DIR=//p' "$ETC_DIR/app.env" 2>/dev/null | head -n1)"
-DOWNLOAD_DIR="$(sed -n 's/^YUNX_DOWNLOAD_DIR=//p' "$ETC_DIR/app.env" 2>/dev/null | head -n1)"
-[ -n "$DATA_DIR" ] && chown -R "$OWNER:$OWNER" "$DATA_DIR" 2>/dev/null || true
-[ -n "$DOWNLOAD_DIR" ] && chown -R "$OWNER:$OWNER" "$DOWNLOAD_DIR" 2>/dev/null || true
+write_env "$ETC_DIR/app.env" && log "写入 $ETC_DIR/app.env"
+write_env "$DATA_DIR/app.env" && log "写入 $DATA_DIR/app.env"
 
-echo "[yunx-native] upgrade_callback"
+for f in "$ROOT/app/server/start.sh" "$ROOT/cmd/main" \
+         "$ROOT/app/server/runtime/bin/java" \
+         "$ROOT/app/server/gopeed/gopeed" "$ROOT/app/server/gopeed/gopeed-ed2k"; do
+    [ -f "$f" ] && chmod 755 "$f" 2>/dev/null
+done
+[ -d "$ROOT/app/server/runtime" ] && chmod -R 755 "$ROOT/app/server/runtime/bin" 2>/dev/null
+[ -f "$ROOT/app/server/runtime/lib/jspawnhelper" ] && chmod 755 "$ROOT/app/server/runtime/lib/jspawnhelper" 2>/dev/null
+
+log "upgrade_callback done（data=$DATA_DIR download=$DOWNLOAD_DIR，初始密码 $DEFAULT_PASSWORD）"
 exit 0

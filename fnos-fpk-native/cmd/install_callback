@@ -1,49 +1,136 @@
 #!/bin/bash
-# 安装回调：把安装向导里填的目录 / 密码落成 conf/app.env，
-# 并准备目录、给运行时与内核补可执行权限（tar 保不住所有场景的 x 位）。
+# 安装回调：把安装向导里填的目录落成 app.env，并保证「填了就一定生效」。
+#
+# 历史问题（1.0.0 / 1.0.1）：
+#   1) 旧版本的 <数据目录>/credentials.json 会盖过向导里填的密码 → 登录不上；
+#   2) 旧版本写在 java.util.prefs 里的 download_dir_uri 会盖过环境变量 → 下载目录不生效。
+# 处理方式：安装/升级时备份并清理密码哈希，同时给下载目录打一次性覆盖标记
+# （YUNX_DOWNLOAD_DIR_OVERRIDE=1），服务端首次启动时用它覆盖 prefs 后自动清除标记。
 
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LOG="${TRIM_TEMP_LOGFILE:-}"
+
+log() {
+    echo "[yunx-native] $*"
+    [ -n "$LOG" ] && echo "[yunx-native] $*" >>"$LOG" 2>/dev/null
+    return 0
+}
+
+# ---------- 路径：优先用系统给的标准目录 ----------
+VAR_BASE="${TRIM_PKGVAR:-/vol1/@appdata/yunx-native}"
+ETC_DIR="${TRIM_PKGETC:-$ROOT/etc}"
+if [ ! -d "$ETC_DIR" ]; then
+    ETC_DIR="$ROOT/etc"
+    mkdir -p "$ETC_DIR" 2>/dev/null || ETC_DIR="$ROOT/conf"
+fi
+[ -w "$ETC_DIR" ] 2>/dev/null || { mkdir -p "$ROOT/conf" 2>/dev/null; ETC_DIR="$ROOT/conf"; }
 
 DATA_DIR="${wizard_data_dir:-}"
-[ -n "$DATA_DIR" ] || DATA_DIR="/vol1/@appdata/yunx-native/data"
-
+[ -n "$DATA_DIR" ] || DATA_DIR="$VAR_BASE/data"
 DOWNLOAD_DIR="${wizard_download_dir:-}"
 [ -n "$DOWNLOAD_DIR" ] || DOWNLOAD_DIR="$DATA_DIR/downloads"
 
-PASSWORD="${wizard_password:-}"
-if [ -z "$PASSWORD" ]; then
-    PASSWORD="$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)"
-    echo "[yunx-native] 未提供密码，已生成随机密码：$PASSWORD"
+# 固定初始密码：安装时不再让用户填，避免"填了也不生效"的困惑；登录后可在网页里改
+DEFAULT_PASSWORD="Yunx@123456"
+
+log "向导值: data='${wizard_data_dir:-<未传>}' download='${wizard_download_dir:-<未传>}'"
+log "实际使用: data=$DATA_DIR download=$DOWNLOAD_DIR"
+
+# ---------- 建目录 + 授权 ----------
+OWNER="yunx-native"
+GROUP="yunx-native"
+
+grant_owner() {
+    chown -R "$OWNER:$GROUP" "$1" 2>/dev/null || true
+    chmod 775 "$1" 2>/dev/null || true
+}
+
+# 给应用账号加 ACL：用于用户自己的目录（如 /vol1/1000/xxx），不改变原有属主
+grant_acl() {
+    d="$1"
+    if ! command -v setfacl >/dev/null 2>&1; then
+        log "WARN: 系统无 setfacl，无法自动授权 $d，请到「应用设置 → 访问权限」手动添加"
+        return 1
+    fi
+    # 逐级给上级目录 x（否则进不去），目标目录递归 rwx
+    p="$d"
+    i=0
+    while [ "$p" != "/" ] && [ -n "$p" ] && [ "$i" -lt 16 ]; do
+        setfacl -m "u:$OWNER:x" "$p" 2>/dev/null || true
+        np="$(dirname "$p")"
+        [ "$np" = "$p" ] && break
+        p="$np"
+        i=$((i + 1))
+    done
+    setfacl -R -m "u:$OWNER:rwx" -m "d:u:$OWNER:rwx" "$d" 2>/dev/null \
+        || { log "WARN: setfacl 授权失败 $d"; return 1; }
+    log "已授权 $OWNER rwx: $d"
+    return 0
+}
+
+prepare_dir() {
+    d="$1"
+    [ -d "$d" ] || mkdir -p "$d" 2>/dev/null
+    if [ ! -d "$d" ]; then
+        log "ERROR: 目录无法创建 $d"
+        return 1
+    fi
+    case "$d" in
+        /vol*/@appdata/* | /vol*/@appconf/* | /vol*/@apphome/* | /vol*/@apptemp/*)
+            grant_owner "$d" ;;
+        *)
+            grant_acl "$d" || true ;;
+    esac
+    return 0
+}
+
+prepare_dir "$ETC_DIR"
+prepare_dir "$DATA_DIR"
+prepare_dir "$DOWNLOAD_DIR"
+
+# ---------- 密码：让默认密码确定生效 ----------
+mk_owned() { chown "$OWNER:$GROUP" "$1" 2>/dev/null || true; }
+
+if [ -f "$DATA_DIR/credentials.json" ]; then
+    BAK="$DATA_DIR/credentials.json.bak.$(date +%Y%m%d%H%M%S)"
+    if mv "$DATA_DIR/credentials.json" "$BAK" 2>/dev/null; then
+        log "已备份旧密码哈希 → $BAK（本次安装将使用默认密码）"
+    else
+        rm -f "$DATA_DIR/credentials.json" 2>/dev/null && log "已清理旧密码哈希（本次安装将使用默认密码）"
+    fi
 fi
 
-echo "[yunx-native] data=$DATA_DIR download=$DOWNLOAD_DIR"
+# ---------- 写 app.env ----------
+write_env() {
+    target="$1"
+    {
+        printf 'YUNX_DATA_DIR=%s\n' "$DATA_DIR"
+        printf 'YUNX_DOWNLOAD_DIR=%s\n' "$DOWNLOAD_DIR"
+        printf 'YUNX_DOWNLOAD_DIR_OVERRIDE=1\n'
+        printf 'YUNX_PORT=8088\n'
+        printf 'YUNX_BIND=0.0.0.0\n'
+        printf 'YUNX_USERNAME=admin\n'
+        printf 'YUNX_PASSWORD=%s\n' "$DEFAULT_PASSWORD"
+    } >"$target" 2>/dev/null || return 1
+    chmod 600 "$target" 2>/dev/null || true
+    mk_owned "$target"
+    return 0
+}
 
-ETC_DIR="$ROOT/etc"
-[ -w "$ETC_DIR" ] || ETC_DIR="$ROOT/conf"
-mkdir -p "$ETC_DIR" "$DATA_DIR" "$DOWNLOAD_DIR" 2>/dev/null || true
+write_env "$ETC_DIR/app.env" && log "写入 $ETC_DIR/app.env"
+# 数据目录再存一份，防止 etc 链接异常时启动脚本读不到
+write_env "$DATA_DIR/app.env" && log "写入 $DATA_DIR/app.env"
 
-{
-    printf 'YUNX_DATA_DIR=%s\n' "$DATA_DIR"
-    printf 'YUNX_DOWNLOAD_DIR=%s\n' "$DOWNLOAD_DIR"
-    printf 'YUNX_PORT=8088\n'
-    printf 'YUNX_BIND=0.0.0.0\n'
-    printf 'YUNX_USERNAME=admin\n'
-    printf 'YUNX_PASSWORD=%s\n' "$PASSWORD"
-} > "$ETC_DIR/app.env"
-chmod 600 "$ETC_DIR/app.env" 2>/dev/null || true
+# ---------- 可执行位（tar 保不住所有场景） ----------
+for f in "$ROOT/app/server/start.sh" "$ROOT/cmd/main" \
+         "$ROOT/app/server/runtime/bin/java" \
+         "$ROOT/app/server/gopeed/gopeed" "$ROOT/app/server/gopeed/gopeed-ed2k"; do
+    [ -f "$f" ] && chmod 755 "$f" 2>/dev/null
+done
+[ -d "$ROOT/app/server/runtime" ] && chmod -R 755 "$ROOT/app/server/runtime/bin" 2>/dev/null
+[ -f "$ROOT/app/server/runtime/lib/jspawnhelper" ] && chmod 755 "$ROOT/app/server/runtime/lib/jspawnhelper" 2>/dev/null
 
-chmod 755 "$ROOT/app/server/start.sh" 2>/dev/null || true
-chmod 755 "$ROOT/cmd/main" 2>/dev/null || true
-chmod 755 "$ROOT/app/server/runtime/bin/java" 2>/dev/null || true
-chmod 755 "$ROOT/app/server/gopeed/gopeed" 2>/dev/null || true
-
-# 应用以 run-as=package 的 yunx-native 账号运行，数据/下载/配置目录必须归它所有
-OWNER="yunx-native"
-chown -R "$OWNER:$OWNER" "$ETC_DIR" 2>/dev/null || true
-chown -R "$OWNER:$OWNER" "$DATA_DIR" 2>/dev/null || true
-chown -R "$OWNER:$OWNER" "$DOWNLOAD_DIR" 2>/dev/null || true
-
-echo "[yunx-native] install_callback done"
+log "install_callback done（初始密码 $DEFAULT_PASSWORD）"
 exit 0
