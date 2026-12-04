@@ -1,5 +1,6 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# 全仓库默认：检出为 LF，入库为 LF。避免 Windows 上 clone 出 CRLF，
+# 导致重新构建的 FPK 与官方发行包哈希不一致。
+* text=auto eol=lf
 
 # 明确指定，避免 Windows 上 checkout 出 CRLF 导致 Linux 侧脚本与构建产物异常
 *.sh    text eol=lf
@@ -10,8 +11,33 @@ gradlew text eol=lf
 *.go    text eol=lf
 *.mod   text eol=lf
 *.sum   text eol=lf
+
+# 前端静态资源与文档（这些会原样打进 jar 与 FPK，行尾必须锁死）
+*.js    text eol=lf
+*.mjs   text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.properties text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.xml   text eol=lf
+*.gradle text eol=lf
+
+# 必须在 Windows 上保持 CRLF 的脚本
 *.bat   text eol=crlf
 *.ps1   text eol=crlf
+*.cmd   text eol=crlf
+
+# 二进制，禁止任何行尾转换
 *.png   binary
+*.jpg   binary
 *.ico   binary
 *.jar   binary
+*.fpk   binary
+*.gz    binary
+*.tgz   binary
+*.zip   binary
+*.exe   binary
