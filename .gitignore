@@ -29,3 +29,9 @@ third_party/gopeed-1.9.2/ui/dist/
 # ---- 杂项 ----
 hs_err_pid*
 *.log
+
+# ---- 必须入库的占位页（go:embed dist/* 编译需要）----
+!third_party/gopeed-1.9.2/cmd/web/dist/index.html
+!third_party/gopeed-1.9.3/cmd/web/dist/index.html
+!third_party/goed2k/cmd/metdump/
+!third_party/goed2k/cmd/metdump/main.go
