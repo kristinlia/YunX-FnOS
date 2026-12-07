@@ -140,14 +140,80 @@ JLINK_MODULE_PATH=/path/to/linux-jdk-17/jmods ./scripts/build-fpk.sh
 
 1. 飞牛「应用中心 → 手动安装 → 从 NAS 添加」，选中 fpk；
 2. 若提示「未经验证应用」，点同意；
-3. 打开 `http://<NAS 地址>:8088`，默认账号 `admin`；
-4. **首次启动会随机生成管理密码**，写在应用日志与首次启动输出里（`grep 首次启动 /var/apps/<app>/var/log/*`），登录后到「设置 → 修改密码」改成自己的，此后不会被覆盖。
+3. 打开 `http://<NAS 地址>:8088`，默认账号 `admin` / 密码 `Yunx@123456`（1.0.2 起固定，安装向导里的密码栏不再生效）；
+4. 登录后到「设置 → 修改密码」改成自己的，改完写进 `<应用根>/etc/app.env` 的 `YUNX_PASSWORD`，此后不会被覆盖。
 
-访问方式（1.0.4 起）：
+访问方式：
 
-- 桌面图标仍是直连 `http://<NAS 地址>:8088`（飞牛未给第三方包开放统一网关反代，showRoute=0）；
-- 开了强制 HTTPS 时，桌面内嵌会被混合内容拦截，直接打开 `http://<NAS>:8088` 使用；
-- 应用已兼容反代前缀：`/api/*` 与静态资源会跟随当前页面路径，放在 Lucky / NPM 等外部反代的子路径下也能工作。
+- 桌面图标是直连 `http://<NAS 地址>:8088`。飞牛不会给手动安装的第三方 FPK 注册统一网关反代（`/app-center/v1/config/detail` 返回 `control.showRoute=0`），所以入口只能声明 `protocol=http / port=8088`；
+- 飞牛后台开了「强制 HTTPS」后，桌面内嵌的 `http` iframe 会被浏览器按混合内容拦掉（控制台 `Mixed Content ... requested an insecure frame`），这是浏览器策略，不是应用问题；
+- 应用已兼容反代前缀（1.0.5 起）：`normalizePath()` 会剥掉 `/apps/<appname>/`、`/app/<appname>/` 等前缀再路由，前端 `API_BASE` 跟随当前页面路径，因此可以挂在 Lucky / NPM 等外部反代的**子路径**下使用。
+
+## 反向代理（可选，仅在开了强制 HTTPS 时才有必要）
+
+目标：后台是 `https://<NAS>:5667`，想用 `https://<NAS>:8443/yunx/` 访问云析，浏览器不再报混合内容。
+
+前提：反代要能把请求转到 `http://127.0.0.1:8088`，且**尾斜杠要剥前缀**（`/yunx/api/login` → `/api/login`）。本应用两种都能吃（剥前缀、不剥前缀都行），但剥掉最省事、日志也干净。
+
+### Nginx / Nginx Proxy Manager
+
+在 NAS 上跑一个 Nginx（NPM 也行，等同下面这段），新增一条 `server`：
+
+```nginx
+server {
+    listen 8443 ssl;
+    server_name nas.local;
+
+    ssl_certificate     /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    # 种子/直链文件可能很大，别让 nginx 先 413
+    client_max_body_size 0;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+
+    location /yunx/ {
+        proxy_pass http://127.0.0.1:8088/;   # 尾斜杠 = 剥掉 /yunx 前缀
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        "upgrade";
+        proxy_buffering off;                 # 下载进度/日志是流式的
+    }
+}
+```
+
+访问 `https://<NAS>:8443/yunx/`。注意**结尾必须带斜杠**，否则前端算出来的 `API_BASE` 会少一层。
+
+Nginx Proxy Manager 里的等价配置（网页表单）：
+
+| 字段 | 值 |
+| --- | --- |
+| Domain Names | `nas.local` |
+| Scheme / Forward Hostname / Forward Port | `http` / `127.0.0.1` / `8088` |
+| Custom locations | location `/yunx/`，forward `127.0.0.1:8088`，勾选 **Strip Path Prefix**（等价 `proxy_pass .../`） |
+| Advanced | 粘上面 `client_max_body_size 0;`、`proxy_buffering off;`、两个 `timeout 3600s;` |
+
+### Lucky
+
+「Web 服务 → 添加 Web 服务 → 子规则」：
+
+| 字段 | 值 |
+| --- | --- |
+| 前端域名 | `https://<NAS>:8443` |
+| 子规则类型 | 反代 |
+| 路径前缀 | `/yunx` |
+| 后端地址 | `http://127.0.0.1:8088` |
+| 去掉路径前缀 | **开**（对应 nginx 的 `proxy_pass .../`） |
+| WebSocket | 开（可选，不开也能用） |
+
+### 两个必须知道的限制
+
+1. **反代救不了桌面图标**。桌面 iframe 的 URL 由飞牛按 `{protocol}://{当前浏览器 hostname}:{port}{path}` 拼，我们的入口只能写 `http`+`8088`；只要你是从 `https://<NAS>:5667` 打开飞牛桌面，这个 iframe 一定被混合内容拦掉。反代只解决「自己敲地址用 https 访问」。
+2. **想让桌面图标在强制 HTTPS 下可用，目前没有低成本解法**：飞牛不给第三方包网关路由（已验证 showRoute=0），改入口不声明 port 会让桌面拼出 `https://<NAS>:5667/`（变成打开飞牛桌面自己）；应用内置自签 TLS 又会在 iframe 里撞证书错误、无法交互确认。实际可行只有两种：**用 `http://<NAS>:5666` 打开飞牛桌面**，或**关掉强制 HTTPS**。
 
 运行期环境变量（可写进 `<应用根>/etc/app.env`）：
 
@@ -156,7 +222,7 @@ JLINK_MODULE_PATH=/path/to/linux-jdk-17/jmods ./scripts/build-fpk.sh
 | `YUNX_PORT` | `8088` | 网页管理端口 |
 | `YUNX_BIND` | `0.0.0.0` | 监听地址 |
 | `YUNX_DOWNLOAD_DIR` | `<data>/downloads` | 下载落盘根目录 |
-| `YUNX_USERNAME` / `YUNX_PASSWORD` | `admin` / 随机 | 首次种子账号密码 |
+| `YUNX_USERNAME` / `YUNX_PASSWORD` | `admin` / `Yunx@123456` | 首次种子账号密码，登录后请在界面里改并同步到此处 |
 | `STARSEA_API_KEY` | 空 | 中文口令解析服务密钥，见 [SECURITY.md](./SECURITY.md) |
 
 ## 只读调试接口（生产模式默认关闭）
