@@ -422,7 +422,7 @@ class HttpApi(private val container: AppContainer, private val port: Int, privat
     private fun info(ex: HttpExchange) {
         json(ex, 200, JSONObject()
             .put("name", "云析 YunX")
-            .put("version", System.getenv("YUNX_VERSION") ?: "1.0.4")
+            .put("version", System.getenv("YUNX_VERSION") ?: "1.0.5")
             .put("developer", System.getenv("YUNX_DEVELOPER") ?: "kris-Li")
             .put("dataDir", com.yunx.app.AppContext.dataDir.absolutePath)
             .put("downloadDir", ServerBootstrap.downloadDir().absolutePath))

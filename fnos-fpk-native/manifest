@@ -1,5 +1,5 @@
 appname=yunx-native
-version=1.0.4
+version=1.0.5
 display_name=云析 YunX
 desc=网盘分享解析 + 磁力 / BT / ed2k 下载，原生运行，不依赖 Docker。<br>内置 OpenJDK 17 运行时与 Gopeed 内核，安装后由飞牛桌面直接打开网页管理界面。<br>支持夸克 / UC / 百度 / 115 / 123 / 139 / 迅雷 / 光鸭 / 蓝奏云分享解析与下载。<br>本应用为第三方打包，非飞牛官方应用，遇到问题请勿向飞牛官方反馈。
 platform=x86
