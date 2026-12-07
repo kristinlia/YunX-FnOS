@@ -1,5 +1,15 @@
+// 兼容飞牛 nginx 反代前缀（如 /apps/yunx-native/）：接口地址跟着当前页面路径走
+const API_BASE = (() => {
+  let p = location.pathname || '/';
+  const i = p.indexOf('/api/');
+  if (i >= 0) p = p.substring(0, i);
+  if (p.endsWith('/')) p = p.slice(0, -1);
+  else if (/\.[a-z0-9]+$/i.test(p)) p = p.replace(/\/[^\/]*$/, '');
+  return p;
+})();
+
 const api = async (path, options = {}) => {
-  const res = await fetch(path, {
+  const res = await fetch(API_BASE + path, {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     ...options,

@@ -63,8 +63,24 @@ class HttpApi(private val container: AppContainer, private val port: Int, privat
 
     // ---------------- 路由 ----------------
 
+    /**
+     * 兼容飞牛 nginx 反代前缀。直连时请求是 /api/xxx、/app.js 这种根路径；
+     * 经飞牛网关注册后可能变成 /apps/<appname>/api/xxx、/app/<appname>/app.js。
+     * 这里把前缀剥掉，让路由逻辑只有一套。
+     */
+    private fun normalizePath(raw: String): String {
+        if (raw.isEmpty()) return "/"
+        if (raw.startsWith("/api/")) return raw
+        if (raw.endsWith("/")) return "/"
+        for (marker in arrayOf("/api/", "/app.js", "/style.css", "/index.html")) {
+            val i = raw.indexOf(marker)
+            if (i > 0) return raw.substring(i)
+        }
+        return raw
+    }
+
     private fun handle(ex: HttpExchange) {
-        val path = ex.requestURI.path
+        val path = normalizePath(ex.requestURI.path)
         val method = ex.requestMethod.uppercase()
 
         if (path.startsWith("/api/")) {
@@ -406,7 +422,7 @@ class HttpApi(private val container: AppContainer, private val port: Int, privat
     private fun info(ex: HttpExchange) {
         json(ex, 200, JSONObject()
             .put("name", "云析 YunX")
-            .put("version", System.getenv("YUNX_VERSION") ?: "1.0.3")
+            .put("version", System.getenv("YUNX_VERSION") ?: "1.0.4")
             .put("developer", System.getenv("YUNX_DEVELOPER") ?: "kris-Li")
             .put("dataDir", com.yunx.app.AppContext.dataDir.absolutePath)
             .put("downloadDir", ServerBootstrap.downloadDir().absolutePath))

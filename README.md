@@ -4,7 +4,7 @@
 
 本仓库是**精简版**：只保留构建 fnOS 原生包所需的源码（约 1.4 MB 自有代码 + 5.6 MB 第三方内核源码）。桌面 GUI、浏览器扩展、安装器、便携包脚本等一概不在其中，需要完整桌面工程请去上游 `tidain/YunX-Desktop`。
 
-> 第三方打包，非飞牛官方应用。**版本 1.0.3（生产模式）** · 开发者 **kris-Li** · 仓库地址：<https://github.com/kristinlia/YunX-FnOS>。许可证见 [LICENSE](./LICENSE)（AGPL-3.0）。
+> 第三方打包，非飞牛官方应用。**版本 1.0.4（生产模式）** · 开发者 **kris-Li** · 仓库地址：<https://github.com/kristinlia/YunX-FnOS>。许可证见 [LICENSE](./LICENSE)（AGPL-3.0）。
 
 **装完怎么登录：** 浏览器打开 `http://<NAS-IP>:8088`，用户名 `admin`，初始密码 `Yunx@123456`。安装/升级都会把密码重置回这个默认值，首次登录后请到「设置 → 修改管理密码」改掉。
 
@@ -88,11 +88,11 @@ JLINK_MODULE_PATH=/path/to/linux-jdk-17/jmods ./scripts/build-fpk.sh
 - `third_party/gopeed-1.9.3/go.mod` 里已有 `replace github.com/monkeyWie/goed2k => ../goed2k`，直接在本仓库内编译即可，无需额外拉源码。
 - `gradle/wrapper/gradle-wrapper.properties` 固定 **Gradle 8.12**，`distributionUrl` 指向腾讯云镜像（`services.gradle.org` 在国内经常连不上）。可换回官方源，或直接用本机 Gradle 8.12+。
 
-### 校验参考（1.0.3 生产版实测）
+### 校验参考（1.0.4 生产版实测）
 
 | 产物 | 大小 |
 | --- | --- |
-| `yunx-native-1.0.3.fpk`（源码全构建版） | 约 71 MB，见 Release |
+| `yunx-native-1.0.4.fpk`（源码全构建版） | 71,787,071 B，见 Release |
 | `gopeed`（1.9.2 源码构建） | 40,517,816 B |
 | `gopeed-ed2k`（1.9.3 源码构建） | 41,615,544 B |
 | `yunx-server.jar` | 约 11.6 MB |
@@ -142,6 +142,12 @@ JLINK_MODULE_PATH=/path/to/linux-jdk-17/jmods ./scripts/build-fpk.sh
 2. 若提示「未经验证应用」，点同意；
 3. 打开 `http://<NAS 地址>:8088`，默认账号 `admin`；
 4. **首次启动会随机生成管理密码**，写在应用日志与首次启动输出里（`grep 首次启动 /var/apps/<app>/var/log/*`），登录后到「设置 → 修改密码」改成自己的，此后不会被覆盖。
+
+访问方式（1.0.4 起）：
+
+- 桌面图标走飞牛自带 nginx 反代：`https://<NAS 地址>:5667/apps/yunx-native/`，开启强制 HTTPS 后也能正常登录，不再触发混合内容拦截；
+- 直连 `http://<NAS 地址>:8088` 仍然可用，排障时优先用它；
+- 应用已兼容反代前缀：`/api/*` 与静态资源会跟随当前页面路径，放在任意子路径下都能工作。
 
 运行期环境变量（可写进 `<应用根>/etc/app.env`）：
 
